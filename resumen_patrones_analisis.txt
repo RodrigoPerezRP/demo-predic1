@@ -1,0 +1,42 @@
+ANÁLISIS DE PATRONES DE JUEGO Y ANOMALÍAS
+Contexto funcional sobre cómo opera cada escenario y bajo qué condiciones se generan las alertas.
+
+--------------------------------------------------
+1. ESCENARIO 1 - ROBO DE STACKER EN CURSO / LAVADO
+--------------------------------------------------
+* Objetivo: Detectar posibles intentos de robo del apilador de billetes (stacker) o lavado de dinero, mediante la inserción reiterada de dinero sin intención de jugar realmente.
+* Condiciones funcionales:
+  - Fase Inicial: El sistema detona la evaluación temporal cuando un jugador inserta una cantidad agrupada de billetes que supere un piso mínimo (ej. equivalente a 10 unidades).
+  - Cancelación (Falso Positivo): Si en cualquier momento de la evaluación el jugador realiza una apuesta de juego regular que supere la "apuesta mínima" exigida, la advertencia se anula de inmediato, asumiendo una conducta normal de juego.
+  - Acumulación: Si el jugador se mantiene haciendo apuestas minúsculas (o ni siquiera juega) mientras sigue introduciendo billetes, el monitor va sumando todo el dinero ingresado.
+  - Alerta Confirmada: La alerta se emite en el momento en que la suma total acumulada de billetes rebasa el umbral de riesgo definido (valor exponencial).
+
+--------------------------------------------------
+2. ESCENARIO 2 - APUESTA EXPONENCIAL (CAZA DE JACKPOT)
+--------------------------------------------------
+* Objetivo: Identificar a jugadores que retienen el juego con apuestas chicas para "medir" la máquina, suben su apuesta drásticamente cuando sienten que viene un premio, e inmediatamente la bajan al ganar.
+* Condiciones funcionales:
+  - Fase 1 (Apuesta Base): El monitoreo inicia cuando el jugador ejecuta apuestas iguales o ligeramente superiores a la "apuesta mínima". 
+  - Condición de Anulación: Si la apuesta del jugador disminuye por debajo de ese umbral sin haber cobrado nada, el patrón es descartado temporalmente.
+  - Fase 2 (Escalada y Cobro): El jugador debe cumplir con dos hitos inusuales de forma progresiva o simultánea:
+      a) Eleva drásticamente su apuesta, superando significativamente su apuesta inicial en una magnitud dictada por el valor exponencial esperado.
+      b) Obtiene de la máquina un pago considerable que sobrepasa el umbral tolerado de premio normal (ya sea mediante créditos corrientes, extracción de monedas o un pozo ganado).
+  - Fase 3 (Aterrizaje y Confirmación): La validación clave sucede si, poco después de recibir el pago alto bajo esa apuesta inflada, la siguiente apuesta del jugador registra una caída abrupta (el salto de vuelta debe rebasar el valor de "decremento"). Al cumplir con retirar el pie del acelerador súbitamente, la alerta queda confirmada.
+
+--------------------------------------------------
+3. ESCENARIO 3 - EVENTO CRÍTICO Y CONTADORES ANÓMALOS
+--------------------------------------------------
+* Objetivo: Identificar fraudes metodológicos iniciados tras un evento grave originado por la máquina, y advertir sobre operaciones aritméticas imposibles. El escenario reúne tres confirmaciones funcionales:
+
+  3A. Fraude Tras Evento Previo (Reset / Puerta):
+      - Disparador: Se reporta a la central un código especial de evento de sistema (por ejemplo, el evento de reseteo o apertura de compuertas 253).
+      - Requisito: Tras consumarse el evento, si la persona introduce al menos 10 unidades por billetero/ticket, inicia un ciclo de sospecha profunda.
+      - Alerta Confirmada: Para confirmarse como robo en curso, la persona tiene que cumplir rigurosamente el mismo ciclo del Escenario 2 tras el evento (Apuesta bajita -> Incremento Exponencial de Apuesta -> Cobro de gran Premio -> Descenso abrupto en la apuesta).
+
+  3B. Anomalía de Cómputo (Probable Fallo Técnico):
+      - Disparador: Los medidores físicos totalizadores o perpetuos (como totales históricos recibidos o pagados) muestran una métrica decreciente (giran a la inversa en el tiempo).
+      - Alerta Confirmada: La alerta de mal funcionamiento requiere confirmar este error aritmético en el sistema durante 3 iteraciones ininterrumpidas.
+
+  3C. Inactividad Total y Ceros Absolutos:
+      - Disparador: Los indicadores primarios extraídos (dinero recibido, pagos, fondos en pozo) arrojan un cero muerto al mismo tiempo.
+      - Alerta Confirmada: La recolección de este bloque muerto debe ocurrir durante por lo menos 5 ventanas de validación continuas para advertir sobre este "congelamiento" y enviar alarma general.

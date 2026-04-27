@@ -1,0 +1,67 @@
+ANÁLISIS DE PATRONES DE JUEGO
+
+A continuación, se presenta el análisis detallado y exclusivo de los 3 escenarios de patrones de juego definidos para el sistema de alertas.
+
+---
+
+1. Escenario 1: Posible intento de Robo de Stacker en Curso (Lavado/Acumulación)
+
+* ¿Cómo se genera?
+Se genera por un comportamiento anómalo de inserción de dinero combinado con un bajo nivel de juego. El cliente introduce billetes repetidamente en la máquina tragamonedas, pero no juega o solo realiza apuestas mínimas. Su objetivo real es retirar el dinero mediante un ticket (TITO) o acumular billetes en el "stacker" (caja de billetes de la máquina) para posteriormente robarlo físicamente.
+
+* ¿Cómo se evalúa?
+El sistema activa un temporizador de evaluación (por ejemplo, 30 minutos) desde el momento en que se inserta el último billete. Durante este intervalo, va calculando el incremento total del billetero.
+
+* Condiciones que requiere:
+  - Tiempo de evaluación: Un intervalo de tiempo (ej. 30 minutos).
+  - Apuesta mínima: El jugador debe apostar un valor igual o menor al configurado (ej. 0.5 o menor).
+  - Incremento de Bill: La suma de los billetes insertados en ese periodo debe superar un límite establecido (ej. 1000).
+
+* Ejemplo Real:
+Un individuo llega a una máquina e inserta $100. Juega dos o tres tiros de $0.10 (apuesta mínima) y saca un ticket (TITO) de $99.70. Se dirige a la caja para cobrar el ticket. Minutos después, vuelve a la misma máquina e inserta otro billete de $100, repitiendo el proceso. Si en el lapso de 30 minutos el sistema detecta que el incremento del billetero ha llegado a $1000 sin que existan apuestas superiores a $0.50, se dispara la alerta de robo de stacker.
+
+* Análisis:
+Es un patrón preventivo. El sistema no espera a que el robo ocurra, sino que detecta la *preparación* del mismo. La condición de la "apuesta mínima" es vital para no alertar erróneamente sobre jugadores "High Rollers" (apostadores fuertes) que ingresan mucho dinero pero que sí juegan en grande.
+
+---
+
+2. Escenario 2: Posible intento de Robo por Patrón de Juego en Slot (Caza de Premio / Apuesta Exponencial)
+
+* ¿Cómo se genera?
+Se produce cuando un jugador mantiene intencionalmente un nivel de apuesta muy bajo por un tiempo para "estudiar" la máquina o esperar su ciclo de pago. Repentinamente, incrementa su apuesta de forma abrupta y exponencial, justo antes de que la máquina pague un premio grande.
+
+* ¿Cómo se evalúa?
+Se evalúa la máquina durante un periodo configurado de tiempo (ej. 10 a 120 minutos), buscando un cambio drástico entre el historial de apuestas bajas y un salto exponencial, cruzando esta información con los pagos generados por la máquina.
+
+* Condiciones que requiere:
+  - Tiempo de evaluación: Rango de tiempo configurado (ej. 30 minutos).
+  - Juego base inicial: El cliente debe estar jugando una apuesta mínima por un tiempo.
+  - Valor exponencial (Incremento): Debe existir un incremento drástico en la apuesta en relación con la anterior (ej. pasar de $0.10 a $5.00 o una diferencia mayor a $0.30).
+  - Monto del Premio: Se suma lo que paga la máquina (Current Credits + Coin Out + Jackpot). Si el pago supera el valor "X" configurado a raíz de la apuesta exponencial, se detona la alerta.
+
+* Ejemplo Real:
+Un jugador está insertando tickets en la máquina y hace giros apostando solo $0.10. Después de 20 minutos con ese comportamiento, de pronto sube su apuesta a $10.00 en un solo giro. En ese mismo tiro, gana la suma de contadores equivalentes a $15,000. El sistema detecta el cambio repentino de $0.10 a $10.00, seguido del gran premio en el periodo de evaluación, y dispara la alerta, ya que este patrón indica un posible conocimiento fraudulento del RNG de la máquina.
+
+* Análisis:
+Este escenario requiere mucho poder de procesamiento en tiempo real porque exige evaluar las deltas (diferencias) entre jugada y jugada. La clave del éxito de este escenario es poder descartar los incrementos naturales (ej. un premio de 1000) pero detectar los verdaderamente anómalos (ej. cuando la alerta se configura para saltar en un premio de 5000 tras un cambio de apuesta).
+
+---
+
+3. Escenario 3: Alerta generada en base al Escenario 2 a partir de un "Reset"
+
+* ¿Cómo se genera?
+Es la versión agravada del Escenario 2. Ocurre cuando el patrón de "Apuesta Exponencial" se lleva a cabo inmediatamente después de que la máquina ha sufrido un reseteo (reinicio del sistema). Esto suele indicar manipulación física o electrónica para forzar a la máquina a pagar.
+
+* ¿Cómo se evalúa?
+La evaluación inicia a partir de la recepción de un evento de "Reset". El sistema empieza a observar a la máquina "Y" minutos antes y "Z" minutos después del reseteo para ver si se cumple exactamente el comportamiento descrito en el Escenario 2.
+
+* Condiciones que requiere:
+  - Disparador técnico: Ocurrencia del evento de Reset en la máquina.
+  - Ventana de tiempo crítica: El análisis ocurre "Z" minutos antes y después del reseteo.
+  - Cumplimiento del Escenario 2: Dentro de esa ventana, el jugador debe: apostar lo mínimo -> subir la apuesta exponencialmente -> y la máquina debe generar el pago "X" en la suma de sus contadores.
+
+* Ejemplo Real:
+El sistema recibe un evento de "Reset" a las 15:00 hrs desde una máquina. La evaluación inicia. A las 15:05, un cliente inserta un billete, juega a $0.10 un par de veces, y luego sube su apuesta exponencialmente a $5.00. Inmediatamente la máquina le paga $8,000. Al combinarse el Reset + El salto de apuesta + El pago anómalo, el sistema envía una alerta crítica y exige, además, el reporte del evento (Y minutos antes y Z después) para analizar si hubo intervención del personal o fallos eléctricos inducidos.
+
+* Análisis:
+Este es el patrón de fraude más certero. Mientras que el Escenario 2 podría (rara vez) deberse a la suerte extrema de un jugador legítimo, el Escenario 3 cruza una vulneración técnica (el Reset) con una anomalía matemática de juego. Su grado de confirmación es absoluto.

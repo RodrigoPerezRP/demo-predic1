@@ -1,0 +1,1043 @@
+USE [BD_TECNOLOGIAS]
+GO
+/****** Object:  Trigger [dbo].[tg_EvaluaEscenario]    Script Date: 7/04/2026 10:39:35 ******/
+SET ANSI_NULLS ON
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+ALTER TRIGGER [dbo].[tg_EvaluaEscenario]
+ON  [dbo].[ALERTA_ConfiguracionEscenario]
+AFTER   UPDATE
+AS 
+BEGIN
+SET NOCOUNT ON;  
+IF Exists(Select Escenario from Deleted) and Exists(Select Escenario from Inserted)
+BEGIN 
+declare @codMaquina nvarchar(30) 
+declare @escenario bigint
+declare @codMarca int
+declare @codModelo int
+declare @apuestaMinima decimal(18,3) 
+declare @valorExponencial decimal(18,3) 
+declare @moneda nvarchaR(20)
+declare @coinIn_Ini int
+declare @coinIn_Fin int 
+declare @coinOut_Ini int
+declare @coinOut_Fin int
+declare @jackpot_Ini int
+declare @jackpot_Fin int
+declare @currentCredits_Ini int
+declare @currentCredits_Fin int
+declare @diffCoinIn int
+declare @diffCoinOut int
+declare @diffJackpot int
+declare @diffCurrentCredits int 
+declare @decremento decimal(18,3) 
+declare @cod_Cont_Ol bigint
+declare @gamesPlayer_Ini bigint
+declare @gamesPlayer_Fin bigint
+declare @diffGamesPlayer bigint
+declare @token decimal(18,2)
+declare @pago decimal(18,2)
+declare @bill_Ini float
+declare @bill_Fin float
+declare @diffBill float
+declare @tiempoEvaluacion int
+declare @ticketIn_Ini float
+declare @ticketIn_Fin float
+declare @diffTicketIn float
+declare @codEvento int
+declare @alertaId int
+declare @tipoCambioSoles int 
+declare @monedaMaquina int
+set @tipoCambioSoles = (select top 1 Tipo_cambio from Tipo_Cambio (nolock) where idTipoMoneda = 2  order by fecha_moneda desc )  -- 1 dolar es x soles
+--HACER CURSOR ALMACENAR REGISTROS ACTUALIZADOS EN TABLA TEMPORAL 
+DECLARE registrosAfectados CURSOR FOR 
+SELECT CodMaquina ,  Escenario ,CodMarca, COD_MODELO, 
+		(CASE WHEN moneda = 'Soles' THEN  ApuestaMinima ELSE ApuestaMinima * @tipoCambioSoles END), 
+		(CASE WHEN moneda = 'Soles' THEN  ValorExponencial ELSE ValorExponencial * @tipoCambioSoles END), 
+		 Moneda, CoinIn_Ini, CoinIn_Fin, CoinOut_Ini, CoinOut_Fin, Jackpot_Ini, Jackpot_Fin,
+		 CurrentCredits_Ini, CurrentCredits_Fin,DiffCoinIn, DiffCoinOut, DiffJackpot,DiffCurrentCredits,
+		(CASE WHEN moneda = 'Soles' THEN  decremento ELSE decremento * @tipoCambioSoles END),
+		 Cod_Cont_OL, GamesPlayer_Ini, GamesPlayer_Fin, DiffGamesPlayer , isnull(Token,0),
+		(CASE WHEN moneda = 'Soles' THEN Pago ELSE pago * @tipoCambioSoles END),
+		 Bill_Ini, Bill_Fin, DiffBill , TiempoEvaluacion, TickenIn_Ini , TicketIn_Fin, DiffTicketIn, Cod_Evento
+FROM inserted i where Activo = 1   and coinin_ini != 0 and (isnull(DiffBill,0) * isnull(Token,0)) <= 1000 
+and Cod_Cont_OL is not null
+OPEN registrosAfectados 
+FETCH NEXT FROM registrosAfectados INTO @codMaquina, @escenario, @codMarca, @codModelo,@apuestaMinima,@valorExponencial, @moneda , @coinIn_Ini ,@coinIn_Fin,
+@coinOut_Ini,@coinOut_Fin, @jackpot_Ini, @jackpot_Fin, @currentCredits_Ini, @currentCredits_Fin, @diffCoinIn, @diffCoinOut , @diffJackpot, @diffCurrentCredits , @decremento  ,
+@cod_Cont_Ol  , @gamesPlayer_Ini  , @gamesPlayer_Fin  , @diffGamesPlayer  , @token , @pago , @bill_Ini , @bill_Fin , @diffBill  , @tiempoEvaluacion, @ticketIn_Ini, @ticketIn_Fin, @diffTicketIn, @codEvento
+WHILE @@FETCH_STATUS = 0 
+--INICIO DEL BUCLE
+BEGIN 
+set @alertaId = (select MAX(alerdaid) from AlertaEscenarioNotificationRequest (nolock)  where CodMaquina  = @codMaquina and Escenario = @escenario and Activo = 1 and Validado = 0)
+set @monedaMaquina = (select idTipoMoneda from Asignacion_M_T (nolock) where CodMaq = @codMaquina) -- Soles 1  /  Dolar 2
+--VER SI EXISTE UNA ALERTA PARA EVALUAR 
+IF not EXISTS (select AlerdaId from AlertaEscenarioNotificationRequest (nolock) where CodMaquina = @codMaquina and Escenario = @escenario)
+BEGIN
+		IF(@escenario = 1)
+		BEGIN
+				IF((isnull(@diffBill,0) * isnull(@token,0)) >= 10)
+				BEGIN   
+					IF(isnull(@diffBill,0) * isnull(@token,0) >= @valorExponencial)
+					BEGIN
+						insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, condicionPagado, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,TiempoBillete,
+						Activo, condicionBilleteroTicketIn, condicionApuestaMinima, condicionIncremento, Cod_Cont_OL_Fin)
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , @coinIn_Ini, @coinIn_Fin , 
+						@coinOut_Ini , @coinOut_Fin , @currentCredits_Ini , @currentCredits_Fin , @jackpot_Ini , @jackpot_Fin , @diffCoinIn, @diffCoinOut , @diffCurrentCredits, @diffJackpot ,
+						1, GETDATE (), getdate(), getdate(), NULL, @cod_Cont_Ol, 
+						((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0))* isnull(@token,0)),
+						@decremento, 0, @pago,@bill_Ini, @bill_Fin, @bill_Fin - isnull(@bill_Ini,0), @bill_Fin - isnull(@bill_Ini,0),getdate(),
+						1, 1,1,1, @cod_Cont_Ol) 	
+					END
+					ELSE
+					BEGIN
+						insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, condicionPagado, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,TiempoBillete,
+						Activo, condicionBilleteroTicketIn, condicionApuestaMinima, condicionIncremento)
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , @coinIn_Ini, @coinIn_Fin , 
+						@coinOut_Ini , @coinOut_Fin , @currentCredits_Ini , @currentCredits_Fin , @jackpot_Ini , @jackpot_Fin , @diffCoinIn, @diffCoinOut , @diffCurrentCredits, @diffJackpot ,
+						0, GETDATE (), getdate(), getdate(), NULL, @cod_Cont_Ol, 
+						((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0))* isnull(@token,0)),
+						@decremento, 0, @pago,@bill_Ini, @bill_Fin, @bill_Fin - isnull(@bill_Ini,0), @bill_Fin - isnull(@bill_Ini,0),getdate(),
+						1, 1,0,0) 		
+					END 
+				END
+		END
+		IF(@escenario = 2)
+		BEGIN
+			IF(@diffCoinIn * @token >= @apuestaMinima)
+			BEGIN
+					insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+					CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+					DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+					Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,TiempoBillete,
+					Activo,  condicionApuestaMinima, condicionIncremento, condicionPagado , condicionDecremento)
+
+					values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , @coinIn_Ini, @coinIn_Fin , 
+					@coinOut_Ini , @coinOut_Fin , @currentCredits_Ini , @currentCredits_Fin , @jackpot_Ini , @jackpot_Fin , @diffCoinIn, @diffCoinOut , @diffCurrentCredits, @diffJackpot ,
+					0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+					((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0))* isnull(@token,0)),
+					@decremento, @pago,@bill_Ini, @bill_Fin, @bill_Fin - isnull(@bill_Ini,0), @bill_Fin - isnull(@bill_Ini,0),GETDATE(),
+					1, 1,0,0,0) 
+			END 
+		END 
+		IF(@escenario = 3)
+		BEGIN 
+				IF(isnull(@codEvento,0)  = 253)
+				BEGIN  
+					insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+					CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+					DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+					Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+					Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+
+					values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+					0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+					0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+					0,
+					@decremento, @pago,0, 0, 0, 0,
+					1, 1,0,0,0,0,0) 			 					
+				END
+				ELSE IF(@coinIn_Fin -@coinIn_Ini  < 0 and @coinOut_Fin - @coinOut_Ini < 0)
+				BEGIN
+				   IF not EXISTS(select * from AlertaProbabilidad (nolock) where CodMaquina = @codMaquina and tipo = 1)
+				   BEGIN
+						insert into AlertaProbabilidad values (@codMaquina , 1 , 1)
+				   END
+				   ELSE
+				   BEGIN
+						update AlertaProbabilidad set probabilidad = cast(probabilidad as int) +  cast(1 as int) where CodMaquina = @codMaquina and tipo = 1
+				   END
+				   
+				   IF((select probabilidad from AlertaProbabilidad(nolock) where codmaquina = @codMaquina and tipo = 1) >= 3)
+				   BEGIN
+					   insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+						Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+						0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+						0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+						0,
+						@decremento, @pago,0, 0, 0, 0,
+						1, 1,0,0,0,0,0) 	
+						delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				   END
+				END
+				ELSE IF(@coinIn_Fin  = 0 and @coinOut_Fin = 0  and @jackpot_Fin =0)
+				BEGIN
+				   IF not EXISTS(select * from AlertaProbabilidad (nolock) where CodMaquina = @codMaquina and tipo = 2)
+				   BEGIN
+						insert into AlertaProbabilidad values (@codMaquina , 1 , 2)
+				   END
+				   ELSE
+				   BEGIN
+						update AlertaProbabilidad set probabilidad = cast(probabilidad as int) +  cast(1 as int) where CodMaquina = @codMaquina and tipo = 2
+				   END
+				   IF((select probabilidad from AlertaProbabilidad(nolock) where codmaquina = @codMaquina and tipo = 2) >= 5)
+				   BEGIN
+					   insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+						Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+						0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+						0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+						0,
+						@decremento, @pago,0, 0, 0, 0,
+						1, 1,0,0,0,0,0) 	
+						delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				   END
+				END  
+				ELSE 
+				BEGIN
+					delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				END 	
+		END	
+END
+ELSE IF (@escenario = 1)
+BEGIN
+declare @existeAlerta1 int
+set @existeAlerta1 = (select top 1 AlerdaId from AlertaEscenarioNotificationRequest (nolock) where CodMaquina = @codMaquina and Escenario = 1  order by AlerdaId desc )
+IF EXISTS(select AlerdaId from AlertaEscenarioNotificationRequest (nolock) where AlerdaId= @existeAlerta1  and Validado = 1 )
+BEGIN
+				IF((isnull(@diffBill,0) * isnull(@token,0)) >= 10)
+				BEGIN   
+					IF(isnull(@diffBill,0) * isnull(@token,0) >= @valorExponencial)
+					BEGIN
+						insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, condicionPagado, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,TiempoBillete,
+						Activo, condicionBilleteroTicketIn, condicionApuestaMinima, condicionIncremento, Cod_Cont_OL_Fin )
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , @coinIn_Ini, @coinIn_Fin , 
+						@coinOut_Ini , @coinOut_Fin , @currentCredits_Ini , @currentCredits_Fin , @jackpot_Ini , @jackpot_Fin , @diffCoinIn, @diffCoinOut , @diffCurrentCredits, @diffJackpot ,
+						1, GETDATE (), getdate(), getdate(), NULL, @cod_Cont_Ol, 
+						((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0))* isnull(@token,0)),
+						@decremento, 0, @pago,@bill_Ini, @bill_Fin, @bill_Fin - isnull(@bill_Ini,0), @bill_Fin - isnull(@bill_Ini,0),getdate(),
+						1, 1,1,1, @cod_Cont_Ol) 	
+					END
+					ELSE
+					BEGIN
+						insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, condicionPagado, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,TiempoBillete,
+						Activo, condicionBilleteroTicketIn, condicionApuestaMinima, condicionIncremento)
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , @coinIn_Ini, @coinIn_Fin , 
+						@coinOut_Ini , @coinOut_Fin , @currentCredits_Ini , @currentCredits_Fin , @jackpot_Ini , @jackpot_Fin , @diffCoinIn, @diffCoinOut , @diffCurrentCredits, @diffJackpot ,
+						0, GETDATE (), getdate(), getdate(), NULL, @cod_Cont_Ol, 
+						((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0))* isnull(@token,0)),
+						@decremento, 0, @pago,@bill_Ini, @bill_Fin, @bill_Fin - isnull(@bill_Ini,0), @bill_Fin - isnull(@bill_Ini,0),getdate(),
+						1, 1,0,0) 		
+					END 
+				END
+END 
+END																																																																																																																																
+ELSE
+BEGIN
+declare @existeAlerta int
+set @existeAlerta = (select top 1 AlerdaId from AlertaEscenarioNotificationRequest (nolock) where CodMaquina = @codMaquina and Escenario = @escenario  order by AlerdaId desc )
+IF EXISTS(select AlerdaId from AlertaEscenarioNotificationRequest (nolock) where AlerdaId= @existeAlerta and Activo = 0 and Validado = 1 )
+BEGIN
+		IF(@escenario = 1)
+		BEGIN
+				IF((isnull(@diffBill,0) * isnull(@token,0)) >= 10)
+				BEGIN   
+					IF(isnull(@diffBill,0) * isnull(@token,0) >= @valorExponencial)
+					BEGIN
+						insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, condicionPagado, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,TiempoBillete,
+						Activo, condicionBilleteroTicketIn, condicionApuestaMinima, condicionIncremento, Cod_Cont_OL_Fin )
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , @coinIn_Ini, @coinIn_Fin , 
+						@coinOut_Ini , @coinOut_Fin , @currentCredits_Ini , @currentCredits_Fin , @jackpot_Ini , @jackpot_Fin , @diffCoinIn, @diffCoinOut , @diffCurrentCredits, @diffJackpot ,
+						1, GETDATE (), getdate(), getdate(), NULL, @cod_Cont_Ol, 
+						((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0))* isnull(@token,0)),
+						@decremento, 0, @pago,@bill_Ini, @bill_Fin, @bill_Fin - isnull(@bill_Ini,0), @bill_Fin - isnull(@bill_Ini,0),getdate(),
+						1, 1,1,1, @cod_Cont_Ol) 	
+					END
+					ELSE
+					BEGIN
+						insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, condicionPagado, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,TiempoBillete,
+						Activo, condicionBilleteroTicketIn, condicionApuestaMinima, condicionIncremento)
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , @coinIn_Ini, @coinIn_Fin , 
+						@coinOut_Ini , @coinOut_Fin , @currentCredits_Ini , @currentCredits_Fin , @jackpot_Ini , @jackpot_Fin , @diffCoinIn, @diffCoinOut , @diffCurrentCredits, @diffJackpot ,
+						0, GETDATE (), getdate(), getdate(), NULL, @cod_Cont_Ol, 
+						((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0))* isnull(@token,0)),
+						@decremento, 0, @pago,@bill_Ini, @bill_Fin, @bill_Fin - isnull(@bill_Ini,0), @bill_Fin - isnull(@bill_Ini,0),getdate(),
+						1, 1,0,0) 		
+					END 
+				END
+		END
+		IF(@escenario = 2)
+		BEGIN
+			IF(@diffCoinIn * @token >= @apuestaMinima)
+			BEGIN
+					insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+					CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+					DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+					Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,TiempoBillete,
+					Activo,  condicionApuestaMinima, condicionIncremento, condicionPagado , condicionDecremento)
+
+					values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , @coinIn_Ini, @coinIn_Fin , 
+					@coinOut_Ini , @coinOut_Fin , @currentCredits_Ini , @currentCredits_Fin , @jackpot_Ini , @jackpot_Fin , @diffCoinIn, @diffCoinOut , @diffCurrentCredits, @diffJackpot ,
+					0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+					((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0))* isnull(@token,0)),
+					@decremento, @pago,@bill_Ini, @bill_Fin, @bill_Fin - isnull(@bill_Ini,0), @bill_Fin - isnull(@bill_Ini,0),GETDATE(),
+					1, 1,0,0,0) 
+			END 
+		END 
+		IF(@escenario = 3)
+		BEGIN
+				IF(isnull(@codEvento,0)  = 253)
+				BEGIN  
+					insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+					CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+					DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+					Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+					Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+
+					values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+					0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+					0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+					0,
+					@decremento, @pago,0, 0, 0, 0,
+					1, 1,0,0,0,0,0) 			 					
+				END
+				ELSE IF(@coinIn_Fin -@coinIn_Ini  < 0 and @coinOut_Fin - @coinOut_Ini < 0)
+				BEGIN
+				   IF not EXISTS(select * from AlertaProbabilidad (nolock) where CodMaquina = @codMaquina and tipo = 1)
+				   BEGIN
+						insert into AlertaProbabilidad values (@codMaquina , 1 , 1)
+				   END
+				   ELSE
+				   BEGIN
+						update AlertaProbabilidad set probabilidad = cast(probabilidad as int) +  cast(1 as int) where CodMaquina = @codMaquina and tipo = 1
+				   END
+				   IF((select probabilidad from AlertaProbabilidad(nolock) where codmaquina = @codMaquina and tipo = 1) >= 3)
+				   BEGIN
+					   insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+						Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+						0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+						0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+						0,
+						@decremento, @pago,0, 0, 0, 0,
+						1, 1,0,0,0,0,0) 	
+						delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				   END
+				END
+				ELSE IF(@coinIn_Fin  = 0 and @coinOut_Fin = 0  and @jackpot_Fin =0)
+				BEGIN
+				   IF not EXISTS(select * from AlertaProbabilidad (nolock) where CodMaquina = @codMaquina and tipo = 2)
+				   BEGIN
+						insert into AlertaProbabilidad values (@codMaquina , 1 , 2)
+				   END
+				   ELSE
+				   BEGIN
+						update AlertaProbabilidad set probabilidad = cast(probabilidad as int) +  cast(1 as int) where CodMaquina = @codMaquina and tipo = 2
+				   END
+				   IF((select probabilidad from AlertaProbabilidad(nolock) where codmaquina = @codMaquina and tipo = 2) >= 5)
+				   BEGIN
+					   insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+						Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+						0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+						0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+						0,
+						@decremento, @pago,0, 0, 0, 0,
+						1, 1,0,0,0,0,0) 	
+						delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				   END
+				END  
+				ELSE 
+				BEGIN
+					delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				END 
+		END	
+END 
+END 
+--SI SE MUEVE EL COIN IN 
+IF(@diffCoinIn >= 1)
+BEGIN
+		IF(@escenario = 1)
+		BEGIN
+			IF EXISTS(select * from  AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionBilleteroTicketIn = 1  and condicionApuestaMinima   = 0  and condicionIncremento = 0 )
+			BEGIN
+				IF(@diffCoinIn * @token > @apuestaMinima)
+				BEGIN 
+					delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+				END  
+				IF(@diffBill>= 1)
+				BEGIN
+					--IF(@tiempoEvaluacion < datediff(MINUTE, (select TiempoBillete from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId), GETDATE()))
+					--BEGIN
+					--	delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+					--END 
+				    IF((select (isnull(a.AcumuladoBill,0) + isnull(@diffBill,0)) * isnull(@token,0) from AlertaEscenarioNotificationRequest a (nolock) 
+					where AlerdaId = @alertaId ) >= @valorExponencial)
+					BEGIN
+						update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+						CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+						Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,DiffCoinIn = @diffCoinIn ,	DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+						DiffCurrentCredits = @diffCurrentCredits, 	 
+						Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+						PagoConfigurado = @pago,Cod_Cont_OL_Fin = @cod_Cont_Ol
+						,Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+						AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+						condicionApuestaMinima = 1 ,
+						condicionIncremento = 1,
+						Validado = 1
+						from AlertaEscenarioNotificationRequest a (nolock) 
+						where  AlerdaId = @alertaId 
+					END
+					ELSE
+					BEGIN
+						update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+						CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+						Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,DiffCoinIn = @diffCoinIn ,	DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+						DiffCurrentCredits = @diffCurrentCredits, 	 
+						Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+						PagoConfigurado = @pago,Cod_Cont_OL_Fin = @cod_Cont_Ol
+						,Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+						AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+						condicionApuestaMinima = 0 ,
+						condicionIncremento = 0
+						from AlertaEscenarioNotificationRequest a (nolock) 
+						where  AlerdaId = @alertaId 
+					END 
+				END 
+			END							
+		END
+		IF(@escenario = 2)
+		BEGIN 
+			IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionApuestaMinima = 1 and condicionIncremento = 0 and condicionPagado  = 0 and condicionDecremento = 0)
+			BEGIN
+				IF(isnull(@diffCoinIn,0) * @token < (select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId ))
+				BEGIN
+					delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+				END
+				ELSE 
+				BEGIN
+					IF(((isnull(@diffCoinIn,0) * isnull(@token,0)) - (select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock)
+																		   where AlerdaId = @alertaId ) >= @valorExponencial)
+							  and ((select ((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0)) from AlertaEscenarioNotificationRequest (nolock)
+									where AlerdaId = @alertaId ) >= @pago))
+					BEGIN 
+							update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+							CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+							Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,DiffCoinIn = @diffCoinIn ,	DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+							DiffCurrentCredits = @diffCurrentCredits, 	 
+							Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+							PagoConfigurado = @pago,
+							Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+							AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+							condicionIncremento = 1,
+							condicionPagado = 1
+							from AlertaEscenarioNotificationRequest a (nolock) 
+							where  AlerdaId = @alertaId 
+					END
+					ELSE IF((((isnull(@diffCoinIn,0) * isnull(@token,0)) - (select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock)
+																		   where AlerdaId = @alertaId )) >= @valorExponencial))
+					BEGIN
+							update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+							CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+							Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,DiffCoinIn = @diffCoinIn ,	DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+							DiffCurrentCredits = @diffCurrentCredits, 	 
+							Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+							PagoConfigurado = @pago,
+							Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+							AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+							condicionIncremento = 1
+							from AlertaEscenarioNotificationRequest a (nolock) 
+							where  AlerdaId = @alertaId 
+					END
+				END
+			END
+			ELSE IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionApuestaMinima = 1 and condicionIncremento = 1 and condicionPagado  = 0 and condicionDecremento = 0)
+			BEGIN
+				--IF(isnull(@diffCoinIn,0) * @token < (select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId ))
+				--BEGIN
+				--	delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+				--END
+				--ELSE 
+				--BEGIN
+					IF((select ((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0)) from AlertaEscenarioNotificationRequest (nolock)
+									where AlerdaId = @alertaId ) >= @pago)
+					BEGIN 
+							update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), 
+							--CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+							CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,
+							CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+							Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,
+							--DiffCoinIn = @diffCoinIn ,
+							DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+							DiffCurrentCredits = @diffCurrentCredits, 	 
+							Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+							PagoConfigurado = @pago,
+							Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+							AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(), 
+							condicionPagado = 1
+							from AlertaEscenarioNotificationRequest a (nolock) 
+							where  AlerdaId = @alertaId 
+					END 
+				--END
+			END
+			ELSE IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionApuestaMinima = 1 and condicionIncremento = 1 and condicionPagado  = 1 and condicionDecremento = 0)
+			BEGIN 
+					IF((select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId ) - @diffCoinIn *isnull( @token,0)  >= @decremento)
+					BEGIN 
+						update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), 
+						--CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+						CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+						Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,
+						--DiffCoinIn = @diffCoinIn ,
+						DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+						DiffCurrentCredits = @diffCurrentCredits, 	 
+						Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+						PagoConfigurado = @pago,
+						Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+						AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(), Cod_Cont_OL_Fin = @cod_Cont_Ol,
+						condicionDecremento = 1,
+						validado = 1
+						from AlertaEscenarioNotificationRequest a (nolock) 
+						where  AlerdaId = @alertaId 
+					END  
+					--ELSE 
+					--BEGIN
+					--	delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+					--END
+			END
+		END
+		IF(@escenario = 3)
+		BEGIN
+			IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionEvento = 1 and condicionBilleteroTicketIn = 0 and condicionApuestaMinima = 0 and condicionIncremento = 0 and condicionPagado  = 0 and condicionDecremento = 0)
+			BEGIN
+				IF(((isnull(@diffBill,0) * isnull(@token,0)) >= 10) or ((isnull(@diffTicketIn,0) * isnull(@token,0)) >= 10))
+				BEGIN   
+						update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+						CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+						Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,DiffCoinIn = @diffCoinIn ,	DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+						DiffCurrentCredits = @diffCurrentCredits, 	 
+						Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+						PagoConfigurado = @pago,
+						Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+						AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+						condicionBilleteroTicketIn = 1
+						from AlertaEscenarioNotificationRequest a (nolock) 
+						where  AlerdaId = @alertaId 		
+				END
+			END
+			ELSE IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionEvento = 1 and condicionBilleteroTicketIn = 1 and condicionApuestaMinima = 0 and condicionIncremento = 0 and condicionPagado  = 0 and condicionDecremento = 0)
+			BEGIN
+				IF(@diffCoinIn * @token >= @apuestaMinima)
+				BEGIN
+						update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+						CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+						Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,DiffCoinIn = @diffCoinIn ,	DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+						DiffCurrentCredits = @diffCurrentCredits, 	 
+						Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+						PagoConfigurado = @pago,
+						Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+						AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+						condicionApuestaMinima = 1
+						from AlertaEscenarioNotificationRequest a (nolock) 
+						where  AlerdaId = @alertaId 
+				END
+				--ELSE 
+				--BEGIN
+				--	delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+				--END 
+			END
+			ELSE IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionEvento = 1 and condicionBilleteroTicketIn = 1 and condicionApuestaMinima = 1 and condicionIncremento = 0 and condicionPagado  = 0 and condicionDecremento = 0)
+			BEGIN
+				IF(isnull(@diffCoinIn,0) * @token < (select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId ))
+				BEGIN
+					delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+				END
+				ELSE 
+				BEGIN
+					IF(((isnull(@diffCoinIn,0) * isnull(@token,0)) - (select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock)
+																		   where AlerdaId = @alertaId ) >= @valorExponencial)
+							  and ((select ((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0)) from AlertaEscenarioNotificationRequest (nolock)
+									where AlerdaId = @alertaId ) >= @pago))
+					BEGIN 
+							update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+							CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+							Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,DiffCoinIn = @diffCoinIn ,	DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+							DiffCurrentCredits = @diffCurrentCredits, 	 
+							Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+							PagoConfigurado = @pago,
+							Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+							AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+							condicionIncremento = 1,
+							condicionPagado = 1
+							from AlertaEscenarioNotificationRequest a (nolock) 
+							where  AlerdaId = @alertaId 
+					END
+					ELSE IF(((isnull(@diffCoinIn,0) * isnull(@token,0)) - (select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock)
+																		   where AlerdaId = @alertaId ) >= @valorExponencial))
+					BEGIN
+							update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+							CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+							Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,DiffCoinIn = @diffCoinIn ,	DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+							DiffCurrentCredits = @diffCurrentCredits, 	 
+							Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+							PagoConfigurado = @pago,
+							Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+							AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+							condicionIncremento = 1
+							from AlertaEscenarioNotificationRequest a (nolock) 
+							where  AlerdaId = @alertaId 
+					END
+				END
+			END
+			ELSE IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionEvento = 1 and condicionBilleteroTicketIn = 1 and condicionApuestaMinima = 1 and condicionIncremento = 1 and condicionPagado  = 0 and condicionDecremento = 0)
+			BEGIN
+				--IF(isnull(@diffCoinIn,0) * @token < (select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId ))
+				--BEGIN
+				--	delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+				--END
+				--ELSE 
+				--BEGIN
+					IF((select ((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0)) from AlertaEscenarioNotificationRequest (nolock)
+									where AlerdaId = @alertaId ) >= @pago)
+					BEGIN 
+							update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(),
+							--CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+							CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+							Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,
+							--DiffCoinIn = @diffCoinIn ,	
+							DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+							DiffCurrentCredits = @diffCurrentCredits, 	 
+							Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+							PagoConfigurado = @pago,
+							Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+							AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(), 
+							condicionPagado = 1
+							from AlertaEscenarioNotificationRequest a (nolock) 
+							where  AlerdaId = @alertaId 
+					END 
+				--END
+			END
+			ELSE IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionEvento = 1 and condicionBilleteroTicketIn = 1 and condicionApuestaMinima = 1 and condicionIncremento = 1 and condicionPagado  = 1 and condicionDecremento = 0)
+			BEGIN 
+					IF((select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId ) - @diffCoinIn *isnull( @token,0)  >= @decremento)
+					BEGIN 
+						update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), 
+						--CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+						CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+						Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,
+						--DiffCoinIn = @diffCoinIn ,
+						DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+						DiffCurrentCredits = @diffCurrentCredits, 	 
+						Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+						PagoConfigurado = @pago,
+						Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+						AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(), Cod_Cont_OL_Fin = @cod_Cont_Ol,
+						condicionDecremento = 1,
+						validado = 1
+						from AlertaEscenarioNotificationRequest a (nolock) 
+						where  AlerdaId = @alertaId 
+					END  
+					--ELSE 
+					--BEGIN
+					--	delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+					--END
+			END
+		END	
+END
+--SI NO SE MUEVE EL COIN IN 
+ELSE
+BEGIN
+		IF(@escenario = 1)
+		BEGIN
+			IF EXISTS(select * from  AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionBilleteroTicketIn = 1  and condicionApuestaMinima   = 0  and condicionIncremento = 0 )
+			BEGIN  
+				IF(@diffBill>= 1)
+				BEGIN
+					--IF(@tiempoEvaluacion < datediff(MINUTE, (select TiempoBillete from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId), GETDATE()))
+					--BEGIN
+					--	delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+					--END 
+					IF((select (isnull(a.AcumuladoBill,0) + isnull(@diffBill,0)) * isnull(@token,0) from AlertaEscenarioNotificationRequest a (nolock) 
+					where AlerdaId = @alertaId ) >= @valorExponencial)
+					BEGIN
+						update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(), 
+						--CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+						CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+						Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,
+						--DiffCoinIn = @diffCoinIn ,	
+						DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+						DiffCurrentCredits = @diffCurrentCredits, 	 
+						Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+						PagoConfigurado = @pago,Cod_Cont_OL_Fin = @cod_Cont_Ol
+						,Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+						AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+						condicionApuestaMinima = 1 ,
+						condicionIncremento = 1,
+						Validado = 1
+						from AlertaEscenarioNotificationRequest a (nolock) 
+						where  AlerdaId = @alertaId 
+					END
+					ELSE
+					BEGIN
+						update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(),
+						-- CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+						CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+						Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,
+						--DiffCoinIn = @diffCoinIn ,	
+						DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+						DiffCurrentCredits = @diffCurrentCredits, 	 
+						Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+						PagoConfigurado = @pago,Cod_Cont_OL_Fin = @cod_Cont_Ol
+						,Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+						AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+						condicionApuestaMinima = 0 ,
+						condicionIncremento = 0,
+						Validado = 0
+						from AlertaEscenarioNotificationRequest a (nolock) 
+						where  AlerdaId = @alertaId 
+					END 
+				END 
+			END							
+		END
+		IF(@escenario = 2)
+		BEGIN
+			IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionApuestaMinima = 1 and condicionIncremento = 1 and condicionPagado  = 0 and condicionDecremento = 0)
+			BEGIN
+				--IF(isnull(@diffCoinIn,0) * @token < (select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId ))
+				--BEGIN
+				--	delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+				--END
+				--ELSE 
+				--BEGIN
+					IF((select ((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0)) from AlertaEscenarioNotificationRequest (nolock)
+									where AlerdaId = @alertaId ) >= @pago)
+					BEGIN 
+							update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(),
+							-- CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,  NO LO CUENTO PORQUE    ME IMPORTA SABER CUANTO  SE MOVIO ANTERIORMENTE PARA EL DECREMENTO.
+							CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+							Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,
+							--DiffCoinIn = @diffCoinIn , NO LO CUENTO PORQUE    ME IMPORTA SABER CUANTO  SE MOVIO ANTERIORMENTE PARA EL DECREMENTO.
+							DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+							DiffCurrentCredits = @diffCurrentCredits, 	 
+							Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+							PagoConfigurado = @pago,
+							Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+							AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(), 
+							condicionPagado = 1
+							from AlertaEscenarioNotificationRequest a (nolock) 
+							where  AlerdaId = @alertaId 
+					END 
+				--END
+			END
+		END
+		IF(@escenario = 3)
+		BEGIN 
+			IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionEvento = 1 and condicionBilleteroTicketIn = 0 and condicionApuestaMinima = 0 and condicionIncremento = 0 and condicionPagado  = 0 and condicionDecremento = 0)
+			BEGIN
+				IF(((isnull(@diffBill,0) * isnull(@token,0)) >= 10) or ((isnull(@diffTicketIn,0) * isnull(@token,0)) >= 10))
+				BEGIN   
+						update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(),
+						-- CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+						CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+						Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,
+						--DiffCoinIn = @diffCoinIn ,	
+						DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+						DiffCurrentCredits = @diffCurrentCredits, 	 
+						Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+						PagoConfigurado = @pago,
+						Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+						AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+						condicionBilleteroTicketIn = 1
+						from AlertaEscenarioNotificationRequest a (nolock) 
+						where  AlerdaId = @alertaId 		
+				END
+			END 
+			ELSE IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionEvento = 1 and condicionBilleteroTicketIn = 1 and condicionApuestaMinima = 1 and condicionIncremento = 1 and condicionPagado  = 0 and condicionDecremento = 0)
+			BEGIN
+				--IF(isnull(@diffCoinIn,0) * @token < (select isnull(DiffCoinIn,0) * isnull(@token,0) from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId ))
+				--BEGIN
+				--	delete from AlertaEscenarioNotificationRequest where AlerdaId = @alertaId
+				--END
+				--ELSE 
+				--BEGIN
+					IF((select ((isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0)) from AlertaEscenarioNotificationRequest (nolock)
+									where AlerdaId = @alertaId ) >= @pago)
+					BEGIN 
+							update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(),
+							-- CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+							CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+							Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,
+							--DiffCoinIn = @diffCoinIn ,	
+							DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+							DiffCurrentCredits = @diffCurrentCredits, 	 
+							Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+							PagoConfigurado = @pago,
+							Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+							AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(), 
+							condicionPagado = 1
+							from AlertaEscenarioNotificationRequest a (nolock) 
+							where  AlerdaId = @alertaId 
+					END 
+				--END
+			END
+		END	 
+END
+--FIN DEL BUCLE------------------------------
+FETCH NEXT FROM registrosAfectados
+INTO @codMaquina, @escenario, @codMarca, @codModelo,@apuestaMinima,@valorExponencial, @moneda , @coinIn_Ini ,@coinIn_Fin,
+@coinOut_Ini,@coinOut_Fin, @jackpot_Ini, @jackpot_Fin, @currentCredits_Ini, @currentCredits_Fin, @diffCoinIn, @diffCoinOut , @diffJackpot, @diffCurrentCredits , @decremento  ,
+ @cod_Cont_Ol  , @gamesPlayer_Ini  , @gamesPlayer_Fin  , @diffGamesPlayer  , @token , @pago , @bill_Ini , @bill_Fin , @diffBill ,@tiempoEvaluacion, @ticketIn_Ini, @ticketIn_Fin, @diffTicketIn, @codEvento
+END 
+CLOSE registrosAfectados 
+DEALLOCATE registrosAfectados 	 
+END 
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+--HACER CURSOR ALMACENAR REGISTROS ACTUALIZADOS EN TABLA TEMPORAL 
+DECLARE registrosAfectadoss CURSOR FOR 
+SELECT CodMaquina ,  Escenario ,CodMarca, COD_MODELO, 
+		(CASE WHEN moneda = 'Soles' THEN  ApuestaMinima ELSE ApuestaMinima * @tipoCambioSoles END), 
+		(CASE WHEN moneda = 'Soles' THEN  ValorExponencial ELSE ValorExponencial * @tipoCambioSoles END), 
+		 Moneda, CoinIn_Ini, CoinIn_Fin, CoinOut_Ini, CoinOut_Fin, Jackpot_Ini, Jackpot_Fin,
+		 CurrentCredits_Ini, CurrentCredits_Fin,DiffCoinIn, DiffCoinOut, DiffJackpot,DiffCurrentCredits,
+		(CASE WHEN moneda = 'Soles' THEN  decremento ELSE decremento * @tipoCambioSoles END),
+		 Cod_Cont_OL, GamesPlayer_Ini, GamesPlayer_Fin, DiffGamesPlayer , isnull(Token,0),
+		(CASE WHEN moneda = 'Soles' THEN Pago ELSE pago * @tipoCambioSoles END),
+		 Bill_Ini, Bill_Fin, DiffBill , TiempoEvaluacion, TickenIn_Ini , TicketIn_Fin, DiffTicketIn, Cod_Evento
+FROM inserted i where Activo = 1  
+OPEN registrosAfectadoss 
+FETCH NEXT FROM registrosAfectadoss INTO @codMaquina, @escenario, @codMarca, @codModelo,@apuestaMinima,@valorExponencial, @moneda , @coinIn_Ini ,@coinIn_Fin,
+@coinOut_Ini,@coinOut_Fin, @jackpot_Ini, @jackpot_Fin, @currentCredits_Ini, @currentCredits_Fin, @diffCoinIn, @diffCoinOut , @diffJackpot, @diffCurrentCredits , @decremento  ,
+@cod_Cont_Ol  , @gamesPlayer_Ini  , @gamesPlayer_Fin  , @diffGamesPlayer  , @token , @pago , @bill_Ini , @bill_Fin , @diffBill  , @tiempoEvaluacion, @ticketIn_Ini, @ticketIn_Fin, @diffTicketIn, @codEvento
+
+WHILE @@FETCH_STATUS = 0 
+--INICIO DEL BUCLE
+BEGIN 
+set @alertaId = (select MAX(alerdaid) from AlertaEscenarioNotificationRequest (nolock)  where CodMaquina  = @codMaquina and Escenario = @escenario and Activo = 1 and Validado = 0)
+set @monedaMaquina = (select idTipoMoneda from Asignacion_M_T (nolock) where CodMaq = @codMaquina) -- Soles 1  /  Dolar 2
+--VER SI EXISTE UNA ALERTA PARA EVALUAR 
+IF not EXISTS (select AlerdaId from AlertaEscenarioNotificationRequest (nolock) where CodMaquina = @codMaquina and Escenario = @escenario)
+BEGIN 
+		IF(@escenario = 3)
+		BEGIN 
+				IF(isnull(@codEvento,0)  = 253)
+				BEGIN  
+					insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+					CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+					DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+					Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+					Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+
+					values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+					0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+					0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+					0,
+					@decremento, @pago,0, 0, 0, 0,
+					1, 1,0,0,0,0,0) 			 					
+				END
+				ELSE IF(@coinIn_Fin -@coinIn_Ini  < 0 and @coinOut_Fin - @coinOut_Ini < 0)
+				BEGIN
+				   IF not EXISTS(select * from AlertaProbabilidad (nolock) where CodMaquina = @codMaquina and tipo = 1)
+				   BEGIN
+						insert into AlertaProbabilidad values (@codMaquina , 1 , 1)
+				   END
+				   ELSE
+				   BEGIN
+						update AlertaProbabilidad set probabilidad = cast(probabilidad as int) +  cast(1 as int) where CodMaquina = @codMaquina and tipo = 1
+				   END
+				   
+				   IF((select probabilidad from AlertaProbabilidad(nolock) where codmaquina = @codMaquina and tipo = 1) >= 3)
+				   BEGIN
+					    insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+						Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+						0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+						0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+						0,
+						@decremento, @pago,0, 0, 0, 0,
+						1, 1,0,0,0,0,0) 	
+						delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				   END
+				END
+				ELSE IF(@coinIn_Fin  = 0 and @coinOut_Fin = 0  and @jackpot_Fin =0)
+				BEGIN
+				   IF not EXISTS(select * from AlertaProbabilidad (nolock) where CodMaquina = @codMaquina and tipo = 2)
+				   BEGIN
+						insert into AlertaProbabilidad values (@codMaquina , 1 , 2)
+				   END
+				   ELSE
+				   BEGIN
+						update AlertaProbabilidad set probabilidad = cast(probabilidad as int) +  cast(1 as int) where CodMaquina = @codMaquina and tipo = 2
+				   END
+				   IF((select probabilidad from AlertaProbabilidad(nolock) where codmaquina = @codMaquina and tipo = 2) >= 5)
+				   BEGIN
+					   insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+						Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+						0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+						0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+						0,
+						@decremento, @pago,0, 0, 0, 0,
+						1, 1,0,0,0,0,0) 	
+						delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				   END
+				END  
+				ELSE 
+				BEGIN
+					delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				END 
+		END	
+END 																																																																																																																														
+ELSE
+BEGIN 
+set @existeAlerta = (select top 1 AlerdaId from AlertaEscenarioNotificationRequest (nolock) where CodMaquina = @codMaquina and Escenario = @escenario  order by AlerdaId desc )
+IF EXISTS(select AlerdaId from AlertaEscenarioNotificationRequest (nolock) where AlerdaId= @existeAlerta and Activo = 0 and Validado = 1 )
+BEGIN 
+		IF(@escenario = 3)
+		BEGIN
+				IF(isnull(@codEvento,0)  = 253)
+				BEGIN  
+					insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+					CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+					DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+					Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+					Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+					values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+					0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+					0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+					0,
+					@decremento, @pago,0, 0, 0, 0,
+					1, 1,0,0,0,0,0) 			 					
+				END
+				ELSE IF(@coinIn_Fin -@coinIn_Ini  < 0 and @coinOut_Fin - @coinOut_Ini < 0)
+				BEGIN
+				   IF not EXISTS(select * from AlertaProbabilidad (nolock) where CodMaquina = @codMaquina and tipo = 1)
+				   BEGIN
+						insert into AlertaProbabilidad values (@codMaquina , 1 , 1)
+				   END
+				   ELSE
+				   BEGIN
+						update AlertaProbabilidad set probabilidad = cast(probabilidad as int) +  cast(1 as int) where CodMaquina = @codMaquina and tipo = 1
+				   END				   
+				   IF((select probabilidad from AlertaProbabilidad(nolock) where codmaquina = @codMaquina and tipo = 1) >= 3)
+				   BEGIN
+					   insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+						Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+						0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+						0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+						0,
+						@decremento, @pago,0, 0, 0, 0,
+						1, 1,0,0,0,0,0) 	
+						delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				   END
+				END
+				ELSE IF(@coinIn_Fin  = 0 and @coinOut_Fin = 0  and @jackpot_Fin =0)
+				BEGIN
+				   IF not EXISTS(select * from AlertaProbabilidad (nolock) where CodMaquina = @codMaquina and tipo = 2)
+				   BEGIN
+						insert into AlertaProbabilidad values (@codMaquina , 1 , 2)
+				   END
+				   ELSE
+				   BEGIN
+						update AlertaProbabilidad set probabilidad = cast(probabilidad as int) +  cast(1 as int) where CodMaquina = @codMaquina and tipo = 2
+				   END				   
+				   IF((select probabilidad from AlertaProbabilidad(nolock) where codmaquina = @codMaquina and tipo = 2) >= 5)
+				   BEGIN
+					   insert into AlertaEscenarioNotificationRequest (CodMaquina, Escenario, CodMarca, COD_MODELO, ApuestaMinima,ValorExponencial, TiempoEvaluacion, Moneda,CoinIn_Ini,
+						CoinIn_Fin,CoinOut_Ini,CoinOut_Fin,CurrentCredits_Ini , CurrentCredits_Fin,Jackpot_Ini, Jackpot_Fin,DiffCoinIn, DiffCoinOut,DiffCurrentCredits,
+						DiffJackpot,Validado, FechaInicioEvaluacion, FechaUpdate, FechaRegistro, EnvioCorreo, Cod_Cont_OL,
+						Pagado , decremento, PagoConfigurado, Bill_Ini, Bill_Fin, DiffBill, AcumuladoBill,
+						Activo, condicionEvento, condicionBilleteroTicketIn , condicionApuestaMinima, condicionIncremento , condicionPagado , condicionDecremento)
+
+						values (@codMaquina, @escenario , @codMarca, @codModelo, @apuestaMinima , @valorExponencial ,  @tiempoEvaluacion, @moneda , 0, 0 , 
+						0 , 0 , 0 , 0 , 0 , 0 , 0, 0 , 0, 0 ,
+						0, GETDATE (), GETDATE(), GETDATE(), NULL, @cod_Cont_Ol, 
+						0,
+						@decremento, @pago,0, 0, 0, 0,
+						1, 1,0,0,0,0,0) 	
+						delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				   END
+				END  
+				ELSE 
+				BEGIN
+					delete from AlertaProbabilidad where CodMaquina = @codMaquina
+				END 
+		END	
+END 
+END 
+IF(@escenario = 3)
+		BEGIN 
+			IF EXISTS (select escenario from AlertaEscenarioNotificationRequest (nolock) where AlerdaId = @alertaId and condicionEvento = 1 and condicionBilleteroTicketIn = 0 and condicionApuestaMinima = 0 and condicionIncremento = 0 and condicionPagado  = 0 and condicionDecremento = 0)
+			BEGIN
+				IF(((isnull(@diffBill,0) * isnull(@token,0)) >= 10) or ((isnull(@diffTicketIn,0) * isnull(@token,0)) >= 10))
+				BEGIN   
+						update AlertaEscenarioNotificationRequest  set FechaUpdate = GETDATE(),
+						-- CoinIn_Ini = @coinin_Ini , CoinIn_Fin = @coinIn_Fin ,
+						CoinOut_Ini =@coinOut_Ini,CoinOut_Fin = @coinOut_Fin ,	CurrentCredits_Ini = @currentCredits_Ini,	CurrentCredits_Fin =@currentCredits_Fin,
+						Jackpot_Ini = @jackpot_Ini,Jackpot_Fin = @jackpot_Fin,
+						--DiffCoinIn = @diffCoinIn ,	
+						DiffCoinOut = @diffCoinOut,DiffJackpot = @diffJackpot,
+						DiffCurrentCredits = @diffCurrentCredits, 	 
+						Pagado = (isnull(@diffCoinOut,0) + isnull(@diffCurrentCredits,0) + isnull(@diffJackpot,0)) * isnull(@token,0),
+						PagoConfigurado = @pago,
+						Bill_Ini = @bill_Ini, Bill_Fin  = @bill_Fin , DiffBill = @diffBill ,
+						AcumuladoBill = isnull(@diffBill,0) + isnull(a.AcumuladoBill,0),TiempoBillete = GETDATE(),
+						condicionBilleteroTicketIn = 1
+						from AlertaEscenarioNotificationRequest a (nolock) 
+						where  AlerdaId = @alertaId 		
+				END
+			END 
+		END	   
+--FIN DEL BUCLE------------------------------
+FETCH NEXT FROM registrosAfectadoss
+INTO @codMaquina, @escenario, @codMarca, @codModelo,@apuestaMinima,@valorExponencial, @moneda , @coinIn_Ini ,@coinIn_Fin,
+@coinOut_Ini,@coinOut_Fin, @jackpot_Ini, @jackpot_Fin, @currentCredits_Ini, @currentCredits_Fin, @diffCoinIn, @diffCoinOut , @diffJackpot, @diffCurrentCredits , @decremento  ,
+ @cod_Cont_Ol  , @gamesPlayer_Ini  , @gamesPlayer_Fin  , @diffGamesPlayer  , @token , @pago , @bill_Ini , @bill_Fin , @diffBill ,@tiempoEvaluacion, @ticketIn_Ini, @ticketIn_Fin, @diffTicketIn, @codEvento
+END 
+CLOSE registrosAfectadoss 
+DEALLOCATE registrosAfectadoss 	 
+END 

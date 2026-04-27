@@ -1,0 +1,27 @@
+Escenario 2: Posible intento de Robo por Patrón de Juego en Slot, en determinado periodo de tiempo.
+Configuración: (Configuración ejemplo)
+•	Debemos respetar la unidad de medida (soles o dólares) no créditos
+Por tipo de moneda.
+•	Tiempo evaluación: 30 min
+•	Incremento Coin In: 30
+Descripción de escenario
+1.	Cliente inserta billete o TITO en una máquina.
+2.	Juega apuesta mínima por un tiempo. (ejem 0.10), se deja en claro, que no necesariamente se contempla la apuesta mínima, pues será configurable.
+3.	Incrementa su apuesta exponencialmente. (ejem 5 ó 10; diferencia a apuesta anterior mayor a 0.30., se considera la suma de los CC, Jackpot y Coin out en un valor X.
+Se evaluará la maquina durante el indicador de tiempo configurado. Si en el intervalo de tiempo, se cumple con los parámetros de configuración, del escenario, se enviará una alerta.
+El sistema deberá permitir que se configure:
+•	Un monto de apuesta mínima.
+•	Un valor exponencial. El sistema, permitirá, se configure una alerta, a partir de un valor X; es decir si corre en 1000 lo descarto, pero si corre en 5000, genera la alerta.
+•	El sistema debe considerar, en cuanto al monto que paga la maquina por la suma de los contadores: CC, Coin out, Jackpot, para calcular y generar la alerta.
+•	El sistema, permitirá al usuario, definir, el tiempo que se desea evaluar, es decir 10 o 120 minutos (tiempo de evaluación, que se considera para identificar un patrón de juego).
+•	Las alertas, se mantendrán activas las 24 horas.
+•	El sistema, permitirá configurar el fabricante y modelo de máquina, que el usuario desee definir; por ejemplo, éstas configuraciones, las podrá realizar alguien de CI, con los permisos respectivos.
+•	Para dar por concluida una alerta el Jefe de sala ingresará desde la Tablet o NSWO el nombre del Cliente que está jugando en la máquina.
+•	El sistema, contemplará la opción de cliente desconocido en caso este no quiera identificarse, (tendrá lo campos nombre DNI y en el combo, la opción de cliente desconocido), así también, cabe indicar, que el DNI no será un campo obligatorio.
+•	El Jefe de sala podrá revisar el siguiente reporte (en la Tablet o sistema NSWO), donde sólo podrá seleccionar el día de operación actual y podrá filtrar por número de máquina, el reporta deberá ser generado en tiempo real.
+•	CI podrá revisar este reporte filtrando, salas, rango de fechas, número de máquina, monto y nombre de cliente. Debe haber la opción de poder seleccionar sólo un filtro, o varios.
+	 
+
+•	El sistema, trabajará por la misma plataforma de alertas de billetero (NewWebOnline), de tal manera que al integrar los procesos del actual sistema de alertas, se tendrá unificado, las alertas, en una sola plataforma, así se acceda a ella desde caja, Tablet, o cualquier pc.
+•	Las alertas generarán un mail informativo, en tiempo real (apenas se genere la misma), a los usuarios que se encuentren registrados en el mantenimiento de destinatarios. Los correos deben estar diferenciados por tipo de alerta en el asunto (diferenciar por sala, tipo de alerta, maquina)
+

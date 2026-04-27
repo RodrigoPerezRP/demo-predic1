@@ -1,0 +1,78 @@
+Escenario 1: Posible intento de Robo de Stacker en Curso 
+Patrón: Incremento de Billetero en periodo de tiempo.
+Incremento de billeteros de manera sustancial en un lapso de tiempo configurable y con una apuesta mínima establecida, será configurable por tiempo, por monto de apuesta.(comportamiento de ingreso de billetes y cobro de ticket en lapsos cortos de tiempo)
+Configuración:  evaluación de maquina por 30 min; 
+Tiempo (Configuración ejemplo)
+•	Tiempo evaluación: 30 min (se considera intervalo de tiempo entre billete y billete insertado, si el tiempo de evaluación de billetero, la evaluación comienza con el último billete)
+•	Apuesta mínima: 0.5 o menor
+•	Incremento de Bill: 1000  
+Descripción de escenario
+1.	Cliente inserta billete en la máquina.
+2.	Juega apuesta mínima.
+3.	Retira TITO de la máquina.
+4.	Cobra el TITO en caja o lo inserta en otra máquina para luego cobrarlo en caja
+5.	Repite el proceso hasta llenar el stacker de la maquina con los billetes cobrados en Caja.
+6.	Roban el stacker.
+El sistema debe permitir registrar, el nombre del cliente encontrado en la maquina al momento de verificar la alerta, se tendrá la opción de cliente desconocido en caso este no quiera identificarse, (tendrá lo campos nombre DNI y el combo cliente desconocido) el DNI no será un campo obligatorio de registro.
+Se evaluará la maquina durante el indicador de tiempo y patrones configurados. Si cumple con el escenario definido, se enviará una alerta.
+
+
+Escenario 2: Posible intento de Robo por Patrón de Juego en Slot, en determinado periodo de tiempo.
+Configuración: (Configuración ejemplo)
+•	Debemos respetar la unidad de medida (soles o dólares) no créditos
+Por tipo de moneda.
+•	Tiempo evaluación: 30 min
+•	Incremento Coin In: 30
+Descripción de escenario
+1.	Cliente inserta billete o TITO en una máquina.
+2.	Juega apuesta mínima por un tiempo. (ejem 0.10), se deja en claro, que no necesariamente se contempla la apuesta mínima, pues será configurable.
+3.	Incrementa su apuesta exponencialmente. (ejem 5 ó 10; diferencia a apuesta anterior mayor a 0.30., se considera la suma de los CC, Jackpot y Coin out en un valor X.
+Se evaluará la maquina durante el indicador de tiempo configurado. Si en el intervalo de tiempo, se cumple con los parámetros de configuración, del escenario, se enviará una alerta.
+
+El sistema deberá permitir que se configure:
+
+•	Un monto de apuesta mínima.
+•	Un valor exponencial. El sistema, permitirá, se configure una alerta, a partir de un valor X; es decir si corre en 1000 lo descarto, pero si corre en 5000, genera la alerta.
+•	El sistema debe considerar, en cuanto al monto que paga la maquina por la suma de los contadores: CC, Coin out, Jackpot, para calcular y generar la alerta.
+•	El sistema, permitirá al usuario, definir, el tiempo que se desea evaluar, es decir 10 o 120 minutos (tiempo de evaluación, que se considera para identificar un patrón de juego).
+•	Las alertas, se mantendrán activas las 24 horas.
+•	El sistema, permitirá configurar el fabricante y modelo de máquina, que el usuario desee definir; por ejemplo, éstas configuraciones, las podrá realizar alguien de CI, con los permisos respectivos.
+
+
+•	Para dar por concluida una alerta el Jefe de sala ingresará desde la Tablet o NSWO el nombre del Cliente que está jugando en la máquina.
+•	El sistema, contemplará la opción de cliente desconocido en caso este no quiera identificarse, (tendrá lo campos nombre DNI y en el combo, la opción de cliente desconocido), así también, cabe indicar, que el DNI no será un campo obligatorio.
+•	El Jefe de sala podrá revisar el siguiente reporte (en la Tablet o sistema NSWO), donde sólo podrá seleccionar el día de operación actual y podrá filtrar por número de máquina, el reporta deberá ser generado en tiempo real.
+•	CI podrá revisar este reporte filtrando, salas, rango de fechas, número de máquina, monto y nombre de cliente. Debe haber la opción de poder seleccionar sólo un filtro, o varios.
+
+Sala	Maquina	Numero de alerta día	Fecha Operación	Hora	Monto (CC+PM+CO)	Cliente
+MR Camacho	34990	1	15/12/2017	15:45	5000	 
+MR Camacho	34990	2	15/12/2017	17:45	15000	 
+MR Camacho	34990	3	15/12/2017	20:50	60000	 
+
+•	El sistema, trabajará por la misma plataforma de alertas de billetero (NewWebOnline), de tal manera que al integrar los procesos del actual sistema de alertas, se tendrá unificado, las alertas, en una sola plataforma, así se acceda a ella desde caja, Tablet, o cualquier pc.
+
+•	Las alertas generarán un mail informativo, en tiempo real (apenas se genere la misma), a los usuarios que se encuentren registrados en el mantenimiento de destinatarios. Los correos deben estar diferenciados por tipo de alerta en el asunto (diferenciar por sala, tipo de alerta, maquina)
+
+
+
+Escenario 3: Alerta generada en base al escenario 2 a partir de un Reset, en determinado periodo de tiempo.
+Configuración: (Configuración ejemplo)
+•	Tiempo evaluación: Y min antes y desde producido el evento del reset(intervalo de tiempo)
+•	Incremento Coin In: 0.30 monto x 
+Descripción de escenario
+1.	Se produce un reset
+2.	Cliente inserta billete o TITO en una máquina.
+3.	Juega apuesta mínima por un tiempo. (ejem 0.10), se deja en claro, que no necesariamente se contempla la apuesta mínima, pues será configurable.
+4.	Incrementa su apuesta exponencialmente. (ejem 5 ó 10; diferencia a apuesta anterior mayor a 0.30., se considera la suma de los CC, Jackpot y Coin out en un valor X.
+Se evaluará la maquina durante el indicador de tiempo configurado. Si en el intervalo de tiempo se registra el escenario se enviará una alerta.
+5.	Enviar eventos de máquina Z minutos antes y después de producido el reset.
+Se evaluará la maquina durante el indicador de tiempo configurado. Si en el intervalo de tiempo, se cumple con los parámetros de configuración, del escenario, se enviará una alerta.
+El sistema deberá permitir que se configure:
+•	Alerta se generará después de identificado el patrón. Se evaluará la maquina durante el indicador de tiempo configurado. Si en el intervalo de tiempo se cumplen los parámetros de configuración, del escenario, se enviará una alerta.
+•	Un monto de apuesta mínima.
+•	Un valor exponencial. El sistema, permitirá, se configure una alerta, a partir de un valor X; es decir si corre en 1000 lo descarto, pero si corre en 5000, genera la alerta.
+•	El sistema debe considerar, en cuanto al monto que paga la maquina por la suma de los contadores: CC, Coin out, Jackpot, para calcular y generar la alerta.
+•	El sistema, permitirá al usuario, definir, el tiempo que se desea evaluar, es decir 10 o 120 minutos (tiempo de evaluación, que se considera para identificar un patrón de juego).
+•	Las alertas, se mantendrán activas las 24 horas.
+•	El sistema, permitirá configurar el fabricante y modelo de máquina, que el usuario desee definir; por ejemplo, estas configuraciones, las podrá realizar alguien de CI, con los permisos respectivos.
+
